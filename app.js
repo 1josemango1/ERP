@@ -8,6 +8,8 @@ import * as A from "./almacen.js";
 import * as N from "./nube.js";
 import { E, uno, lista, poner, borrar, cargar, persistir, esperarGuardado, ponerAlDia, guardarLocal, marcar, nuevoId, hoy, datosIniciales } from "./estado.js";
 import { ic, matrioska } from "./dibujos.js";
+import * as R from "./informe.js";
+import * as AV from "./avisos.js";
 import { esc, enlace, marco } from "./piezas.js";
 import * as V from "./vistas.js";
 import * as P from "./formularios.js";
@@ -15,10 +17,10 @@ import * as I from "./importar.js";
 import { exportarExcel } from "./excel.js";
 import { datosEjemplo } from "./ejemplo.js";
 
-export const VERSION = "1.0";
+export const VERSION = "1.5";
 const $ = (id) => document.getElementById(id);
 const raiz = $("app");
-const extra = { version: VERSION, configurada: N.configurada(), direccion: N.direccion(), huella: false, peso: "" };
+const extra = { version: VERSION, configurada: N.configurada(), direccion: N.direccion(), huella: false, peso: "", avisos: false, avisosCerrada: false };
 
 /* ---------- Mensajes y ventanas ---------- */
 
@@ -66,11 +68,12 @@ export function ir(ruta, reemplazar) {
 }
 
 const RUTAS = {
-  inicio: () => V.vInicio(), avisos: ([f]) => V.vAvisos(f), totales: ([a]) => V.vTotales(a), pagos: ([a]) => V.vPagos(a), archivos: () => V.vArchivos(),
+  inicio: () => V.vInicio(), calendario: () => V.vCalendario(), avisos: ([f]) => V.vAvisos(f), totales: ([a]) => V.vTotales(a), pagos: ([a]) => V.vPagos(a), archivos: () => V.vArchivos(),
   flota: () => V.vModulo("flota"), casa: () => V.vModulo("casa"), personal: () => V.vPersonal(), bien: ([id, a]) => V.vBien(id, a), concepto: ([id]) => V.vConcepto(id),
   proyectos: () => V.vProyectos(), proyecto: ([id]) => V.vProyecto(id), split: () => V.vSplit(), grupo: ([id]) => V.vGrupo(id), ajustes: () => V.vAjustes(extra),
   nuevo: (_, q) => P.fNuevo(q), pago: ([id]) => P.fPago(id), "editar-concepto": ([id]) => P.fConcepto(id), "editar-bien": ([id, m]) => P.fBien(id, m),
-  "editar-proyecto": ([id]) => P.fProyecto(id), gasto: ([id], q) => P.fGasto(id, q), "editar-grupo": ([id]) => P.fGrupo(id), "gasto-grupo": ([id], q) => P.fGastoGrupo(id, q), importar: () => I.vImportar()
+  "editar-proyecto": ([id]) => P.fProyecto(id), gasto: ([id], q) => P.fGasto(id, q), "editar-grupo": ([id]) => P.fGrupo(id), "gasto-grupo": ([id], q) => P.fGastoGrupo(id, q), importar: () => I.vImportar(),
+  informe: ([p], q) => R.vInforme(p, q), movil: () => V.vMovil(extra)
 };
 
 export function pintar(arriba) {
@@ -92,8 +95,10 @@ export function pintar(arriba) {
     transformar(raiz, nueva);
   }
   if (arriba) { window.scrollTo(0, 0); const t = raiz.querySelector("h1"); if (t) t.focus({ preventScroll: true }); } else window.scrollTo(0, y);
+  raiz.querySelectorAll('.desliza [aria-pressed="true"]').forEach((c) => { const caja = c.parentElement; caja.scrollLeft = c.offsetLeft - (caja.clientWidth - c.offsetWidth) / 2; });
   cargarFotos();
   if (seccion === "ajustes") completarAjustes();
+  if (seccion === "movil" || seccion === "ajustes") completarAvisos();
 }
 
 window.addEventListener("hashchange", () => {
@@ -131,7 +136,7 @@ function transformar(viejo, nuevo) {
     if (!antes) { viejo.insertBefore(despues, sitio); return; }
     if (antes === sitio) sitio = sitio.nextSibling; else viejo.insertBefore(antes, sitio);
     if (antes.nodeType !== 1) { if (antes.data !== despues.data) antes.data = despues.data; return; }
-    [...antes.attributes].forEach((a) => { if (!despues.hasAttribute(a.name)) antes.removeAttribute(a.name); });
+    [...antes.attributes].forEach((a) => { if (!despues.hasAttribute(a.name) && !(a.name === "open" && antes.tagName === "DETAILS")) antes.removeAttribute(a.name); });
     [...despues.attributes].forEach((a) => { if (antes.getAttribute(a.name) !== a.value) antes.setAttribute(a.name, a.value); });
     if (antes.tagName === "TEXTAREA") { if (antes.value !== despues.value) antes.value = despues.value; return; }
     if (antes.tagName === "INPUT") {
@@ -235,6 +240,7 @@ async function abrir(clave) {
   pintar(true);
   if (recibos) brindis(`He dado por ${recibos === 1 ? "pagado 1 recibo domiciliado" : `pagados ${recibos} recibos domiciliados`}. Revisa los importes.`);
   if (E.nube.estado === "lista") N.sincronizar().catch(() => {});
+  AV.preparar().catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 
@@ -282,11 +288,15 @@ E.alCambiar = (que) => {
   const abierta = document.querySelector("dialog[open]");
   const { partes } = leerRuta();
   if (vistaActual.formulario || abierta || document.activeElement === $("buscar") || partes[0] === "importar") return;
-  if (que === "nube" && !["inicio", "ajustes"].includes(partes[0])) return;
+  if (que === "nube" && !["inicio", "ajustes", "movil"].includes(partes[0])) return;
   if (document.activeElement && ["SELECT", "INPUT"].includes(document.activeElement.tagName) && raiz.contains(document.activeElement)) return;
   pintar();
 };
-E.alGuardar = () => N.programar();
+let relojAvisos = null;
+E.alGuardar = () => { N.programar(); clearTimeout(relojAvisos); relojAvisos = setTimeout(() => AV.preparar().catch(() => {}), 1500); };
+
+/* Al tocar una notificación con la app abierta. Si está bloqueada, va allí después de entrar. */
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && /^#\/[\w/%.@-]*$/.test(e.data.ruta || "")) location.hash = e.data.ruta; });
 
 /* ---------- Descargas ---------- */
 
@@ -336,6 +346,50 @@ async function verArchivo(id) {
   } catch (error) { const x = d.querySelector("#visorDentro"); if (x) x.textContent = error.message; }
 }
 
+/* ---------- Informe y permisos de Microsoft ---------- */
+
+/* true si el correo está bien escrito. */
+function hayCorreo(o) {
+  if (R.correoValido(o.correo)) return true;
+  const c = $("informeCorreo");
+  c.focus();
+  c.closest(".campo").classList.add("mal");
+  brindis("Falta el correo, o no está bien escrito.", true);
+  return false;
+}
+const elInforme = () => { const { partes, q } = leerRuta(); return R.preparar(partes[1], q); };
+
+/* true si ya hay permiso. Si no, lo explica y lleva a Microsoft: al volver se sigue en la misma pantalla. */
+async function permisoPara(cual, titulo, texto) {
+  if (!N.configurada()) { await ventana({ titulo, texto: `Falta el Client ID de Microsoft en config.js. Los pasos están en el archivo LEEME.${cual === "correo" ? " Mientras, puedes usar «Compartir PDF»." : ""}`, si: "Entendido", no: "" }); return false; }
+  if (N.tienePermiso(cual) && E.nube.estado !== "reconectar") return true;
+  if (await ventana({ titulo, texto: N.tienePermiso(cual) ? "Microsoft pide volver a entrar en tu cuenta. Al terminar, vuelves aquí." : `${texto} Al terminar, vuelves aquí.`, si: "Continuar" })) await N.conectar({ permiso: cual, ruta: location.hash });
+  return false;
+}
+/* La sesión de Microsoft caduca cada día: si pasa justo ahora, se vuelve a conectar. */
+async function conSesion(cual, hacer) {
+  try { return await hacer(); } catch (error) {
+    if (error.codigo !== "reconectar") throw error;
+    await permisoPara(cual, "Volver a conectar", "");
+    throw new Error("No se ha enviado: antes hay que volver a conectar la cuenta.");
+  }
+}
+async function activarCalendario() {
+  poner("ajustes", { id: "ajustes", calendario: { ...(L.ajustesDe(E.D).calendario || {}), activo: true } });
+  E.local.calendario = "";
+  E.nube.calendario = "poniendo";
+  pintar();
+  await N.sincronizar();
+  if (E.nube.calendario === "bien") brindis("Calendario «JMPS ERP» creado en tu Outlook.");
+  pintar();
+}
+async function completarAvisos() {
+  const antes = `${extra.avisos}${extra.avisosCerrada}`;
+  extra.avisos = AV.activos();
+  extra.avisosCerrada = extra.avisos && await AV.cerrada();
+  if (antes !== `${extra.avisos}${extra.avisosCerrada}` && E.D && ["ajustes", "movil"].includes(leerRuta().partes[0])) pintar();
+}
+
 /* ---------- Acciones de los botones ---------- */
 
 const borrado = async (titulo, texto, hacer) => {
@@ -349,7 +403,8 @@ const borrado = async (titulo, texto, hacer) => {
 const ACCIONES = {
   bloquear: () => bloquear(),
   volver: (b) => volver(b.getAttribute("href")),
-  reemplazar: (b) => ir(b.getAttribute("href"), true),
+  /* Cambiar de año no mueve la pantalla de sitio. */
+  reemplazar: (b) => { history.replaceState(null, "", b.getAttribute("href")); pila[Math.max(0, pila.length - 1)] = b.getAttribute("href"); pintar(); },
   "cerrar-aviso": () => { E.aviso = ""; pintar(); },
   "ver-archivo": (b) => verArchivo(b.dataset.id),
   "quitar-adjunto": (b) => { P.recoger(); P.F.archivos.splice(Number(b.dataset.i), 1); repintarFormulario(); },
@@ -401,6 +456,64 @@ const ACCIONES = {
     if (!proyectos.length) { if (await ventana({ titulo: "Todavía no tienes proyectos", texto: "Crea uno y podrás vincularle este grupo.", si: "Crear proyecto" })) ir("#/editar-proyecto/nuevo"); return; }
     const r = await ventana({ titulo: "Vincular con un proyecto", campos: `<label class="campo"><span>Proyecto</span><select name="p">${proyectos.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("")}</select></label>`, si: "Vincular" });
     if (r) { poner("grupos", { id: b.dataset.id, proyectoId: r.p }); pintar(); }
+  },
+
+  /* Informe */
+  "informe-callar": (b) => { R.cambiar({ callar: Number(b.dataset.anio) }); pintar(); },
+  "informe-guardar": () => { const x = elInforme(); descargar(new Blob([R.informePDF(x)], { type: "application/pdf" }), R.nombrePDF(x)); if (!E.soloEjemplo) brindis("PDF guardado en tus descargas."); },
+  "informe-compartir": async () => {
+    const x = elInforme();
+    const f = new File([R.informePDF(x)], R.nombrePDF(x), { type: "application/pdf" });
+    if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { brindis("Este dispositivo no permite compartir archivos. Usa Guardar PDF y adjúntalo.", true); return; }
+    if (E.demo) { brindis("En el ejemplo no se envía nada. En tu app, sí.", true); return; }
+    try { await navigator.share({ files: [f], title: R.asunto(x) }); } catch (error) { if (error.name !== "AbortError") throw error; return; }
+    R.apuntar(x);
+    pintar();
+  },
+  /* Lo escribe en tu programa de correo, que es el que lo envía: no pasa por Microsoft Graph. */
+  "informe-correo": () => {
+    const x = elInforme();
+    if (!hayCorreo(x.o)) return;
+    if (E.demo) { brindis("En el ejemplo no se envía nada. En tu app, sí.", true); return; }
+    descargar(new Blob([R.informePDF(x)], { type: "application/pdf" }), R.nombrePDF(x));
+    const a = document.createElement("a");
+    a.href = R.enlaceCorreo(x);
+    a.click();
+    R.apuntar(x);
+    pintar();
+    brindis("PDF guardado en descargas. Adjúntalo al correo antes de enviarlo.");
+  },
+  "informe-enviar": async () => {
+    const x = elInforme();
+    const o = x.o;
+    if (!hayCorreo(o)) return;
+    if (E.demo) { brindis("En el ejemplo no se envía nada. Así quedaría.", true); return; }
+    if (!(await permisoPara("correo", "Enviar el correo", "Microsoft te preguntará una vez si JMPS ERP puede enviar correos desde tu cuenta. Solo lo hace cuando tú pulsas Enviar."))) return;
+    const yo = E.nube.cuenta;
+    const r = await ventana({ titulo: "¿Enviar el informe?", texto: `Para: <b>${esc(o.nombre ? `${o.nombre}, ` : "")}${esc(o.correo)}</b><br>Fechas: ${esc(x.r.periodo.texto)}<br>Total: <b>${esc(L.euros(x.r.total))}</b><br>Te llegará una copia con el PDF.`, campos: `<label class="opcion"><span class="crece"><b>Solo una prueba</b><span>Me lo mando a mí, y a nadie más</span></span><input type="checkbox" name="prueba"></label>`, si: "Enviar" });
+    if (!r) return;
+    const prueba = Boolean(r.prueba);
+    brindis("Enviando…");
+    await conSesion("correo", () => N.enviarCorreo({ a: prueba ? { correo: yo } : { correo: o.correo, nombre: o.nombre }, copia: prueba || yo.toLowerCase() === o.correo.toLowerCase() ? "" : yo, asunto: R.asunto(x), html: R.correoHTML(x), archivo: { nombre: R.nombrePDF(x), bytes: R.informePDF(x) } }));
+    R.apuntar(x, { prueba });
+    brindis(prueba ? "Prueba enviada. Mira si te llega." : "Enviado. Mira si te llega tu copia: si no, el suyo tampoco.");
+    pintar();
+  },
+
+  /* Avisos en el móvil */
+  "avisos-poner": async () => { if (E.demo) { brindis("En el ejemplo no hay avisos. En tu app, sí.", true); return; } await AV.activar(); await completarAvisos(); pintar(); },
+  "avisos-probar": () => AV.mostrar("Prueba de JMPS ERP", "Si lees esto, los avisos funcionan."),
+  "avisos-quitar": async () => { await AV.quitar(); await completarAvisos(); pintar(); brindis("Avisos quitados de este dispositivo."); },
+  outlook: async () => {
+    if (E.demo) { brindis("En el ejemplo no se crea ningún calendario. En tu app, sí.", true); return; }
+    if (!(await permisoPara("calendario", "Crear el calendario", "Microsoft te preguntará una vez si JMPS ERP puede usar tus calendarios. La app solo toca el suyo, «JMPS ERP»."))) return;
+    await activarCalendario();
+  },
+  "outlook-quitar": async () => {
+    if (!(await confirmar("¿Quitar el calendario?", "Se borra el calendario «JMPS ERP» de tu Outlook. Tus datos y el resto de tus calendarios no cambian.", "Quitar"))) return;
+    await N.quitarCalendario();
+    brindis("Calendario quitado.");
+    pintar();
   },
 
   /* OneDrive */
@@ -513,6 +626,10 @@ document.addEventListener("click", async (e) => {
 /* ---------- Lo que se escribe ---------- */
 
 const CAMBIOS = {
+  "informe-elegir": (c) => { R.elegir(c.dataset.clave, c.checked); pintar(); },
+  "informe-opcion": (c) => { R.cambiar({ [c.dataset.campo]: c.checked }); pintar(); },
+  "informe-texto": (c) => { R.cambiar({ [c.dataset.campo]: c.value.trim() }); c.closest(".campo").classList.remove("mal"); pintar(); },
+  "informe-fechas": () => { const d = $("informeDesde").value; const h = $("informeHasta").value; if (L.esFecha(d) && L.esFecha(h)) { const ruta = `#/informe/fechas?d=${d}&h=${h}`; history.replaceState(null, "", ruta); pila[Math.max(0, pila.length - 1)] = ruta; pintar(); } },
   refrescar: (c) => { P.refrescar(c.name); repintarFormulario(); },
   proxima: () => { P.tocarProxima(); repintarFormulario(); },
   salda: () => { P.tocarSalda(); repintarFormulario(); },
@@ -613,7 +730,7 @@ async function empezar() {
   if (!E.boveda) { document.body.className = "bloqueada"; raiz.innerHTML = V.vCrear(); return; }
   if (vuelta && vuelta.clave) {
     await abrir(vuelta.clave);
-    try { await N.terminarConexion(vuelta); await N.cargarSesion(); pintar(); await N.sincronizar(); brindis("OneDrive conectado."); } catch (error) { fallo(error); pintar(); }
+    try { await N.terminarConexion(vuelta); await N.cargarSesion(); pintar(); if (vuelta.permiso === "calendario" && N.tienePermiso("calendario")) await activarCalendario(); else await N.sincronizar(); brindis(vuelta.permiso === "correo" ? "Listo. Ya puedes enviar el informe." : vuelta.permiso === "calendario" ? "Calendario «JMPS ERP» creado en tu Outlook." : "OneDrive conectado."); } catch (error) { await N.cargarSesion().catch(() => {}); fallo(error); pintar(); }
     return;
   }
   await pantallaEntrar(vuelta ? "La conexión con OneDrive ha tardado demasiado. Entra y vuelve a intentarlo." : "");

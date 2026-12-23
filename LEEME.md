@@ -38,9 +38,32 @@ En el segundo móvil: abre la misma dirección, crea su contraseña y conecta On
 - **Si se olvida la contraseña, los datos de ese dispositivo no se pueden recuperar.** Lo que ya esté en OneDrive, sí.
 - La espera frena a quien coge el móvil, no a quien copie los datos cifrados: para eso cuenta que la contraseña sea larga.
 - En OneDrive los datos están sin cifrar, protegidos por la cuenta de Microsoft. Conviene activar en ella la verificación en dos pasos.
-- La app solo pide permiso para su propia carpeta de OneDrive.
+- Para empezar, la app solo pide permiso para su propia carpeta de OneDrive. Enviar correos y usar el calendario son permisos aparte: Microsoft los pregunta la primera vez que los usas, y puedes decir que no.
+- A quién se envía el informe se guarda con los datos, nunca en este código.
 - A las fotos se les quita la ubicación antes de guardarlas.
 - Microsoft limita la sesión de las webs a 24 horas: pasado ese tiempo hay que tocar «Volver a conectar», casi siempre sin escribir nada.
+
+## Enviar el informe
+
+En **Totales › Enviar informe** eliges fechas, qué enseñar y a quién. Hay dos caminos:
+
+- **Compartir PDF:** eliges WhatsApp, Gmail u Outlook, y va adjunto.
+- **Abrir mi correo:** te lo deja escrito en tu programa de correo y guarda el PDF en descargas. Adjúntalo y envía.
+
+El **envío directo desde la app** queda para más adelante: desde noviembre de 2026, Microsoft rechaza esos correos en algunas cuentas personales. Salen en Enviados, pero no llegan.
+
+## Avisos en el móvil
+
+En **Avisos › Avisos en el móvil**:
+
+- **Calendario de Outlook.** La app crea un calendario «JMPS ERP» en la misma cuenta que OneDrive y lo mantiene al día. Para que suene, ten la app de Outlook en el móvil con las notificaciones activadas. No toca tus otros calendarios.
+- **Avisos de la app.** En Android, con la app instalada y usándola a menudo, Chrome la deja mirar de vez en cuando aunque esté cerrada. En iPhone no.
+
+## Actualizarla
+
+1. Sube los archivos nuevos encima de los que ya hay (**Add file › Upload files**), sin tocar `config.js`.
+2. A los pocos minutos, cierra la app y ábrela dos veces: la segunda ya sale la versión nueva. Se ve en Ajustes, abajo.
+3. Si ha cambiado el icono, el móvil puede tardar días en ponerlo. Para verlo ya, quita la app y vuelve a instalarla. **Antes, comprueba que OneDrive está al día o guarda una copia:** al quitarla se pueden borrar los datos de ese dispositivo.
 
 ## Antes de subir cambios
 
@@ -56,10 +79,12 @@ En el segundo móvil: abre la misma dirección, crea su contraseña y conecta On
 | `config.js` | El Id. de aplicación de Microsoft. Lo único que hay que rellenar |
 | `logica.js` | Fechas, dinero, avisos, totales y repartos |
 | `cripto.js`, `almacen.js`, `estado.js` | Cifrado y datos del dispositivo |
-| `nube.js` | OneDrive |
+| `nube.js` | OneDrive, correo y calendario de Outlook |
+| `informe.js`, `pdf.js` | El informe, en pantalla, por correo y en PDF |
+| `avisos.js` | Avisos en el móvil |
 | `vistas.js`, `formularios.js`, `piezas.js`, `dibujos.js`, `styles.css` | Pantallas |
 | `excel.js`, `importar.js` | Exportar e importar Excel |
 | `ejemplo.js` | Datos inventados para verla sin estrenarla |
 | `sw.js`, `manifest.webmanifest` | Instalación y uso sin conexión |
 
-Letras: Schibsted Grotesk y Nunito, con licencia SIL OFL (`licencias-letras.txt`).
+Letras: Schibsted Grotesk y, dibujado en el nombre, Nunito, con licencia SIL OFL (`licencias-letras.txt`).

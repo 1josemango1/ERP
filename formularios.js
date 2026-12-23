@@ -151,7 +151,7 @@ function pintarNuevo() {
     ${campo("¿Es exacta la fecha?", selector("prec", futuro ? PRECISION.slice(0, 2) : PRECISION, v.prec, REFRESCA))}
     <div class="opciones">
       ${opcion("estimado", "Importe estimado", "Lo corriges cuando llegue el recibo", v.estimado)}
-      ${opcion("domiciliado", "Domiciliado", "Te avisa, pero no tienes que pagarlo tú", v.domiciliado, REFRESCA)}
+      ${opcion("domiciliado", "Domiciliado", "Se paga solo. Si no lo marcas, te avisaré con «ATT»", v.domiciliado, REFRESCA)}
       ${c && c.proximo && !futuro ? opcion("salda", `Es el que vence ${c.prec === "mes" ? "en" : "el"} ${esc(L.fechaCorta(c.proximo, c.prec, hoy()))}`, "Lo quita de los avisos y prepara el siguiente", v.salda, 'data-entrada="salda"') : ""}
     </div>
     ${c ? "" : campo("Se repite", selector("cada", L.PERIODOS, v.cada, REFRESCA))}
@@ -266,7 +266,7 @@ export function fConcepto(id) {
     <div class="pareja">${campo("Importe (€)", dinero("importe", v.importe))}${campo("Se repite", selector("cada", periodos, v.cada))}</div>
     <div class="opciones">
       ${opcion("estimado", "Importe estimado", "Todavía no sabes cuánto será", v.estimado)}
-      ${opcion("domiciliado", "Domiciliado", "Te avisa y se da por pagado solo", v.domiciliado)}
+      ${opcion("domiciliado", "Domiciliado", "Se paga solo. Si no lo marcas, te avisaré con «ATT»", v.domiciliado)}
       ${c.tipo === "seguro" ? opcion("preaviso", "Recordarme cuándo cancelar", "Un mes antes de que se renueve", v.preaviso) : ""}
       ${opcion("suma", "Cuenta en los totales", "Quítalo si no es un gasto del año", v.suma)}
     </div>

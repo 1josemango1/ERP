@@ -3,9 +3,10 @@
    ============================================================ */
 
 import * as L from "./logica.js";
-import { ic, marca, matrioska } from "./dibujos.js";
+import { ic, marca, matrioska, letras, grande } from "./dibujos.js";
 import { E, uno, lista, archivosDe, hoy } from "./estado.js";
-import { esc, enlace, punto, nivelTexto, cabecera, bloque, imagenDe, barras, medidor, linea, filaArchivo, puntos, nivelesDe } from "./piezas.js";
+import { anioPendiente } from "./informe.js";
+import { esc, enlace, punto, conAtt, nivelTexto, cabecera, bloque, imagenDe, barras, medidor, linea, filaArchivo, nivelesDe, calendarioMeses, calendarioAnio } from "./piezas.js";
 
 /* "Seguro de Casa ciudad", pero solo "Renta" en la ficha personal. */
 export const tituloAviso = (c, bien) => (bien.modulo === "personal" ? L.nombreConcepto(c) : `${L.nombreConcepto(c)} de ${bien.nombre}`);
@@ -43,14 +44,17 @@ export function vInicio() {
   const rojos = v.filter((x) => x.estado.nivel === "rojo").length;
   const tarjetas = v.slice(0, 2).map(({ concepto: c, bien, estado }) => {
     const domiciliado = c.domiciliado === true;
-    return `<div class="aviso-tarjeta">${punto(estado.nivel)}<a class="crece" href="${enlace("concepto", c.id)}"><b>${nivelTexto(estado.nivel)}${esc(tituloAviso(c, bien))}</b><span>${esc(L.detalleAviso(c, estado, h))}</span></a><a class="boton suave pequeno" href="${domiciliado ? enlace("concepto", c.id) : `#/nuevo?concepto=${encodeURIComponent(c.id)}`}">${domiciliado ? "Ver" : L.tipoDe(c.tipo).fem ? "Hecha" : "Hecho"}</a></div>`;
+    return `<div class="aviso-tarjeta">${punto(estado.nivel)}<a class="crece" href="${enlace("concepto", c.id)}"><b>${nivelTexto(estado.nivel)}${esc(tituloAviso(c, bien))}</b><span>${conAtt(esc(L.detalleAviso(c, estado, h)))}</span></a><a class="boton suave pequeno" href="${domiciliado ? enlace("concepto", c.id) : `#/nuevo?concepto=${encodeURIComponent(c.id)}`}">${domiciliado ? "Ver" : L.tipoDe(c.tipo).fem ? "Hecha" : "Hecho"}</a></div>`;
   }).join("");
-  const nBienes = (m) => bienesDe(m).length;
-  const abiertos = lista("proyectos", (p) => p.estado !== "terminado");
-  const grupos = lista("grupos").map((g) => ({ g, r: L.resumenGrupo(E.D, g) }));
-  const saldo = grupos.reduce((s, x) => s + x.r.miSaldo, 0);
-  const conSaldo = grupos.filter((x) => x.r.miSaldo !== 0);
-  const fila = (ruta, icono, titulo, sub, derecha = "") => `<li><a class="fila modulo" href="#/${ruta}"><span class="icono">${ic(icono)}</span><span class="crece"><b>${titulo}</b><span>${sub}</span></span>${derecha}${ic("siguiente", 20)}</a></li>`;
+  const saldo = lista("grupos").reduce((t, g) => t + L.resumenGrupo(E.D, g).miSaldo, 0);
+  /* El globo del icono: cuántas cosas hay caducadas (rojo) y cuántas se acercan (naranja). */
+  const globos = (m) => {
+    const n = nivelesDe(m, true);
+    const de = (nivel, uno, varios) => { const k = n.filter((x) => x === nivel).length; return k ? `<i class="${nivel}">${k}<span class="oculto"> ${k === 1 ? uno : varios}</span></i>` : ""; };
+    const todo = de("rojo", "caducado", "caducados") + de("naranja", "se acerca", "se acercan");
+    return todo ? `<span class="globos">${todo}</span>` : "";
+  };
+  const app = (ruta, titulo, extra = "") => `<li><a class="app-icono" href="#/${ruta}"><span class="figura">${grande(ruta)}${extra}</span><b>${titulo}</b></a></li>`;
   const candado = E.demo ? "" : `<button type="button" class="redondo" data-accion="bloquear" aria-label="Bloquear la app">${ic("candado", 21)}</button>`;
   return {
     titulo: "Inicio", barra: "inicio",
@@ -59,16 +63,18 @@ export function vInicio() {
       ${tarjetas ? `<div class="tarjetas-inicio" style="margin-top:18px">${tarjetas}</div>` : ""}
       ${v.length > 2 ? `<a class="enlace" style="margin-bottom:-14px" href="#/avisos">Ver los ${v.length} avisos ${ic("siguiente", 18)}</a>` : !v.length && sinFecha().length ? `<a class="enlace" style="margin-bottom:-14px" href="#/avisos">Ver cuáles ${ic("siguiente", 18)}</a>` : ""}
     </header>
-    <div class="cuerpo" style="gap:12px;padding-top:12px">
+    <div class="cuerpo inicio">
       ${E.aviso ? `<div class="caja naranja">${ic("alerta")}<span class="crece">${esc(E.aviso)}</span><button type="button" class="redondo" style="margin:-8px" data-accion="cerrar-aviso" aria-label="Entendido">${ic("cerrar", 20)}</button></div>` : ""}
       ${estadoNube()}
-      <ul class="lista">
-        ${fila("flota", "coche", "Flota", nBienes("flota") ? L.plural(nBienes("flota"), "vehículo", "vehículos") : "Añade tu primer vehículo", puntos(nivelesDe("flota")))}
-        ${fila("casa", "casa", "Casa", nBienes("casa") ? L.plural(nBienes("casa"), "casa", "casas") : "Añade tu primera casa", puntos(nivelesDe("casa")))}
-        ${fila("personal", "persona", "Personal", "Seguros, licencias y renta", puntos(nivelesDe("personal")))}
-        ${fila("proyectos", "carpeta", "Proyectos", abiertos.length ? L.plural(abiertos.length, "abierto", "abiertos") : "Reformas, viajes y compras")}
-        ${fila("split", "repartir", "SplitGastos", conSaldo.length === 1 ? esc(conSaldo[0].g.nombre) : grupos.length ? L.plural(grupos.length, "grupo", "grupos") : "Repartir gastos con otros", saldo ? `<b class="sin-corte" style="font-size:15px;color:var(--azul)">${saldo > 0 ? "Te deben" : "Debes"} ${esc(L.euros(Math.abs(saldo)))}</b>` : "")}
+      <ul class="rejilla">
+        ${app("flota", "Flota", globos("flota"))}
+        ${app("casa", "Casa", globos("casa"))}
+        ${app("personal", "Personal", globos("personal"))}
+        ${app("proyectos", "Proyectos")}
+        ${app("split", "SplitGastos", saldo ? `<span class="globos"><i class="${saldo > 0 ? "azul" : "oscuro"}"><span class="oculto">${saldo > 0 ? "Te deben" : "Debes"} </span>${esc(L.euros(saldo, { signo: true, redondo: Math.abs(saldo) >= 100 }))}</i></span>` : "")}
+        ${app("calendario", "Calendario")}
       </ul>
+      ${anioPendiente() ? `<div class="caja">${ic("documento")}<a class="crece" href="#/informe/${anioPendiente()}"><b>Ya puedes enviar el informe de ${anioPendiente()}</b></a><button type="button" class="redondo" style="margin:-8px" data-accion="informe-callar" data-anio="${anioPendiente()}" aria-label="Ahora no">${ic("cerrar", 20)}</button></div>` : ""}
     </div>`
   };
 }
@@ -80,7 +86,7 @@ const FILTROS = { todos: ["Todos", () => true], seguros: ["Seguros", (c) => c.ti
 export function filaVencimiento({ concepto: c, bien, estado }, conBien = true) {
   const h = hoy();
   const color = estado.nivel === "rojo" ? "t-rojo" : estado.nivel === "naranja" ? "t-naranja" : "";
-  return `<li><a class="fila" href="${enlace("concepto", c.id)}">${punto(estado.nivel)}<span class="crece"><b>${esc(conBien ? tituloAviso(c, bien) : L.nombreConcepto(c))}</b><span>${esc([L.detalleAviso(c, estado, h, true), c.importe !== null && c.importe !== undefined ? `${c.estimado ? "unos " : ""}${L.euros(c.importe)}` : ""].filter(Boolean).join(", ").replace(/^./, (x) => x.toUpperCase()))}</span></span><span class="dcha"><b class="${color}">${esc(estado.nivel === "verde" ? mayus(L.textoPlazo(c, estado, h)) : L.textoPlazo(c, estado, h))}</b></span></a></li>`;
+  return `<li><a class="fila" href="${enlace("concepto", c.id)}">${punto(estado.nivel)}<span class="crece"><b>${esc(conBien ? tituloAviso(c, bien) : L.nombreConcepto(c))}</b><span>${conAtt(esc([L.detalleAviso(c, estado, h, true), c.importe !== null && c.importe !== undefined ? `${c.estimado ? "unos " : ""}${L.euros(c.importe)}` : ""].filter(Boolean).join(", ").replace(/^./, (x) => x.toUpperCase())))}</span></span><span class="dcha"><b class="${color}">${esc(estado.nivel === "verde" ? mayus(L.textoPlazo(c, estado, h)) : L.textoPlazo(c, estado, h))}</b></span></a></li>`;
 }
 
 export function vAvisos(filtro = "todos") {
@@ -92,7 +98,17 @@ export function vAvisos(filtro = "todos") {
   return {
     titulo: "Avisos", barra: "avisos",
     html: `${cabecera("Avisos", { extra: `<div class="chips desliza" style="margin-top:16px" role="group" aria-label="Filtrar">${Object.entries(FILTROS).map(([k, [t]]) => `<a class="chip" role="button" href="#/avisos/${k}" aria-pressed="${k === f}">${t}</a>`).join("")}</div>` })}
-      <div class="cuerpo">${v.length || sueltos.length ? seccion("Caducado", de("rojo")) + seccion("Se acerca", de("naranja")) + (sueltos.length ? bloque("Sin fecha", String(sueltos.length), `<ul class="lista">${sueltos.map((c) => filaSinFecha(c, true)).join("")}</ul>`) : "") + seccion("Más adelante", de("verde")) + `<button type="button" class="boton borde" data-accion="calendario">${ic("calendario", 22)}Llevar avisos al calendario</button>` : `<div class="vacio"><b>No hay nada pendiente aquí</b><span>Cuando añadas un seguro, un impuesto o una ITV, te avisaré antes de que venza.</span><a class="boton" href="#/nuevo">Añadir</a></div>`}</div>`
+      <div class="cuerpo">${v.length || sueltos.length ? seccion("Caducado", de("rojo")) + seccion("Se acerca", de("naranja")) + (sueltos.length ? bloque("Sin fecha", String(sueltos.length), `<ul class="lista">${sueltos.map((c) => filaSinFecha(c, true)).join("")}</ul>`) : "") + seccion("Más adelante", de("verde")) + `<a class="boton borde" href="#/movil">${ic("campana", 22)}Avisos en el móvil</a>` : `<div class="vacio"><b>No hay nada pendiente aquí</b><span>Cuando añadas un seguro, un impuesto o una ITV, te avisaré antes de que venza.</span><a class="boton" href="#/nuevo">Añadir</a></div>`}</div>`
+  };
+}
+
+/* ---------- Calendario de todo ---------- */
+
+export function vCalendario() {
+  const grupos = Object.entries(L.MODULOS).map(([m, { nombre }]) => [nombre, bienesDe(m)]).filter(([, b]) => b.length);
+  return {
+    titulo: "Calendario", barra: "calendario",
+    html: `${cabecera("Calendario", { volver: "#/inicio", sub: "Lo que toca en los próximos 12 meses" })}<div class="cuerpo"><section>${calendarioMeses(grupos)}</section><a class="boton borde" href="#/movil">${ic("campana", 22)}Avisos en el móvil</a></div>`
   };
 }
 
@@ -132,7 +148,7 @@ export function vTotales(anioTexto) {
       <b class="cifra" style="margin-top:6px">${esc(L.euros(t.total))}</b><p class="sub">${esc(comparar(anio, t) || (t.n ? `en ${L.plural(t.n, "pago", "pagos")}` : `Sin pagos en ${anio}`))}</p>
       ${t.n ? `<div style="margin-top:10px">${barras(t.meses.map((v, i) => ({ v, t: "EFMAMJJASOND"[i], nombre: L.MESES[i], ahora: i === mesActual })), { finas: true, alto: 100, titulo: `Pagos por mes en ${anio}` })}</div>` : ""}
     </header>
-    <div class="cuerpo">${t.n ? `<div class="dos"><div>
+    <div class="cuerpo">${t.n || proyectos ? `<a class="boton" href="#/informe/${anio}">${ic("enviar", 20)}Enviar informe de ${anio}</a>` : ""}${t.n ? `<div class="dos"><div>
       <section class="tarjeta"><h2 class="titulo2">Por módulo</h2>${Object.entries(t.modulos).map(([m, v]) => medidor(L.MODULOS[m].nombre, esc(L.euros(v)), v / base)).join("")}</section>
       ${proyectos ? `<a class="tarjeta" style="flex-direction:row;justify-content:space-between" href="#/proyectos"><b>Proyectos, aparte</b><b>${esc(L.euros(proyectos))}</b></a>` : ""}</div><div>
       <section class="tarjeta"><h2 class="titulo2">Por tipo</h2>${grupos.map(([g, v]) => medidor(L.GRUPOS_TIPO[g], esc(L.euros(v)), v / base)).join("")}</section>
@@ -177,7 +193,8 @@ export function vArchivos() {
 
 /* ---------- Flota y Casa ---------- */
 
-const COLUMNAS = { flota: [["Seguro", ["seguro"]], ["Impuesto", ["impuesto"]], ["ITV", ["itv"]]], casa: [["Seguro", ["seguro"]], ["IBI", ["ibi"]], ["Basuras", ["basuras"]]] };
+/* Lo primero que quieres saber de cada uno. */
+const PRINCIPALES = { flota: ["seguro", "impuesto", "itv"], casa: ["seguro", "ibi", "basuras"] };
 
 function lineaEstado(bien) {
   const v = L.vencimientos(E.D, hoy(), (c) => c.bienId === bien.id);
@@ -204,12 +221,6 @@ export function vModulo(modulo) {
   const h = hoy();
   const anio = L.anioDe(h);
   const total = L.totales(E.D, anio).modulos[modulo];
-  const celda = (bien, tipos) => {
-    const v = L.vencimientos(E.D, h, (c) => c.bienId === bien.id && tipos.includes(c.tipo))[0];
-    if (!v) return '<td><span class="nada">—</span></td>';
-    const c = v.concepto;
-    return `<td><a href="${enlace("concepto", c.id)}">${punto(v.estado.nivel)}${nivelTexto(v.estado.nivel)}${esc(c.prec === "mes" ? mayus(L.MESES_CORTOS[Number(c.proximo.slice(5, 7)) - 1]) + (L.anioDe(c.proximo) > anio + 1 ? ` ${L.anioDe(c.proximo)}` : "") : L.anioDe(c.proximo) > anio + 1 ? `${mayus(L.MESES_CORTOS[Number(c.proximo.slice(5, 7)) - 1])} ${L.anioDe(c.proximo)}` : L.fechaLinea(c.proximo))}</a></td>`;
-  };
   const suministros = lista("conceptos", (c) => c.tipo === "suministro" && activos.some((b) => b.id === c.bienId)).map((c) => {
     const pagos = L.pagosDe(E.D, (p) => p.conceptoId === c.id && L.anioDe(p.fecha) === anio && p.importe !== null && p.prec !== "anio");
     if (pagos.length < 2) return "";
@@ -223,7 +234,7 @@ export function vModulo(modulo) {
     titulo: m.nombre, barra: "inicio", menu: modulo,
     html: `${cabecera(m.nombre, { volver: "#/inicio", sub: `${esc(L.euros(total))} este año` })}
       <div class="cuerpo"><div class="tejas">${activos.map(teja).join("")}<a class="teja nueva" href="#/editar-bien/nuevo/${modulo}">${ic("mas", 28)}Añadir ${m.uno}</a></div>
-      ${activos.length ? bloque("Vencimientos", "", `<table class="tabla"><colgroup><col style="width:28%"><col><col><col></colgroup><thead><tr><th><span class="oculto">Nombre</span></th>${COLUMNAS[modulo].map(([t]) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${activos.map((b) => `<tr><th scope="row"><a href="${enlace("bien", b.id)}">${esc(b.nombre)}</a></th>${COLUMNAS[modulo].map(([, t]) => celda(b, t)).join("")}</tr>`).join("")}</tbody></table>`) : ""}
+      ${activos.length ? `<section class="bloque"><h2 class="titulo2">Calendario</h2>${calendarioMeses([["", activos]])}</section>` : ""}
       ${suministros}
       ${vendidos.length ? bloque(modulo === "casa" ? "Vendidas" : "Vendidos", "", `<ul class="lista">${vendidos.map((b) => `<li><a class="fila" href="${enlace("bien", b.id)}"><span class="crece"><b>${esc(b.nombre)}</b><span>${b.vendidoEl ? `Desde ${esc(L.fechaCorta(b.vendidoEl, "dia", h))}` : "Sin avisos"}</span></span>${ic("siguiente", 20)}</a></li>`).join("")}</ul>`) : ""}</div>`
   };
@@ -233,7 +244,7 @@ export function vModulo(modulo) {
 
 function tresEstados(bien) {
   const v = L.vencimientos(E.D, hoy(), (c) => c.bienId === bien.id);
-  const orden = (COLUMNAS[bien.modulo] || []).flatMap(([, t]) => t);
+  const orden = PRINCIPALES[bien.modulo] || [];
   const elegidos = orden.map((t) => v.find((x) => x.concepto.tipo === t)).filter(Boolean);
   v.forEach((x) => { if (elegidos.length < 3 && !elegidos.includes(x)) elegidos.push(x); });
   /* Si algo urge y no está entre los tres, ocupa el sitio de uno que vaya con tiempo. */
@@ -260,10 +271,13 @@ export function vBien(id, anioTexto) {
   const bien = uno("bienes", id);
   if (!bien) return noExiste();
   const h = hoy();
-  const aniosBien = [...new Set([...L.pagosDe(E.D, (p) => p.bienId === id).map((p) => L.anioDe(p.fecha)), L.anioDe(h)])].sort();
-  const anio = aniosBien.includes(Number(anioTexto)) ? Number(anioTexto) : bien.estado === "vendido" ? aniosBien.filter((a) => a < L.anioDe(h) || L.pagosDe(E.D, (p) => p.bienId === id && L.anioDe(p.fecha) === a).length).pop() || L.anioDe(h) : L.anioDe(h);
-  const filas = L.lineaDeTiempo(E.D, id, anio, h);
-  filas.forEach((f) => { if (f.concepto && !f.resumen && L.anioDe(f.fecha) > anio + 1) f.anioFuera = true; });
+  const aniosBien = L.aniosFicha(E.D, bien, h);
+  const anio = aniosBien.includes(Number(anioTexto)) ? Number(anioTexto) : aniosBien.includes(L.anioDe(h)) ? L.anioDe(h) : aniosBien[aniosBien.length - 1];
+  const conAviso = L.vencimientos(E.D, h, (c) => c.bienId === id).filter((v) => ["rojo", "naranja"].includes(v.estado.nivel));
+  const pestana = (a) => {
+    const peor = conAviso.filter((v) => L.anioDe(v.concepto.proximo) === a).map((v) => v.estado.nivel).sort().pop();
+    return `<a class="chip" role="button" href="${enlace("bien", id, a)}" data-accion="reemplazar" aria-pressed="${a === anio}">${a}${peor && a !== anio ? punto(peor) + nivelTexto(peor).replace(": ", "") : ""}</a>`;
+  };
   const estados = bien.estado === "vendido" ? "" : tresEstados(bien);
   const sueltos = sinFecha(id);
   const archivos = lista("archivos", (a) => a.bienId === id && !a.foto).sort((a, b) => b.fecha.localeCompare(a.fecha));
@@ -273,17 +287,15 @@ export function vBien(id, anioTexto) {
   return {
     titulo: bien.nombre, barra: "inicio", menu: bien.modulo, anadir: `#/nuevo?bien=${encodeURIComponent(id)}`,
     html: `${cabecera(esc(bien.nombre), { clara: true, volver, enlace: true, derecha: `<a class="enlace" href="${enlace("editar-bien", id)}">Editar</a>`, sub: esc(datos || (bien.modulo === "personal" ? "Seguros, licencias y renta" : "")), extra: imagenDe(bien, true) })}
-      <div class="cuerpo"><div class="dos"><div>
+      <div class="cuerpo">
         ${estados ? `<div class="estados">${estados}</div>` : ""}
-        ${graficoAnios((p) => p.bienId === id, `Gasto por año de ${bien.nombre}`)}
         ${sueltos.length ? bloque("Sin fecha", "", `<ul class="lista">${sueltos.map((c) => filaSinFecha(c)).join("")}</ul>`) : ""}
-      </div><div>
-        <section class="bloque"><div class="titulo-fila" style="align-items:center"><h2 class="titulo2">Línea de tiempo</h2>${aniosBien.length > 1 ? selectorAnio(anio, aniosBien, (n) => enlace("bien", id, n)) : `<span>${anio}</span>`}</div>
-        ${filas.filter((f) => f.clase !== "hoy").length ? linea(filas) : `<div class="vacio" style="margin-top:12px"><b>Aquí irá su historia</b><span>Añade un pago o un vencimiento y aparecerá en su sitio.</span></div>`}</section>
-        ${bien.estado === "vendido" ? "" : `<div class="botones"><a class="boton" href="#/nuevo?bien=${encodeURIComponent(id)}">${ic("mas", 20)}Añadir pago</a></div>`}
-      </div></div>
+        <section class="bloque"><div class="titulo-fila calendario-titulo"><h2 class="titulo2">Calendario</h2>${aniosBien.length > 1 ? `<div class="chips desliza" role="group" aria-label="Año">${aniosBien.map(pestana).join("")}</div>` : `<span>${anio}</span>`}</div>
+        ${calendarioAnio(bien, anio)}</section>
+        ${bien.estado === "vendido" ? "" : `<div class="botones uno"><a class="boton" href="#/nuevo?bien=${encodeURIComponent(id)}">${ic("mas", 20)}Añadir pago</a></div>`}
+        <div class="dos"><div>${graficoAnios((p) => p.bienId === id, `Gasto por año de ${bien.nombre}`)}</div><div>
       ${proyectos.length ? bloque("Proyectos", "", `<ul class="lista">${proyectos.map((p) => `<li><a class="fila" href="${enlace("proyecto", p.id)}"><span class="icono">${ic("carpeta")}</span><span class="crece"><b>${esc(p.nombre)}</b><span>${p.estado === "terminado" ? "Terminado" : "Abierto"}</span></span><span class="dcha"><b>${esc(L.euros(L.resumenProyecto(E.D, p, h).total))}</b></span></a></li>`).join("")}</ul>`) : ""}
-      ${archivos.length ? bloque("Archivos", String(archivos.length), `<ul class="lista">${archivos.slice(0, 5).map(filaArchivo).join("")}</ul>${archivos.length > 5 ? '<a class="texto-azul" href="#/archivos">Ver todos</a>' : ""}`) : ""}</div>`
+      ${archivos.length ? bloque("Archivos", String(archivos.length), `<ul class="lista">${archivos.slice(0, 5).map(filaArchivo).join("")}</ul>${archivos.length > 5 ? '<a class="texto-azul" href="#/archivos">Ver todos</a>' : ""}`) : ""}</div></div></div>`
   };
 }
 
@@ -305,7 +317,7 @@ export function vConcepto(id) {
   const ultimo = pagos.find((p) => p.importe !== null && p.importe !== undefined);
   const sube = ultimo && c.importe !== null && c.importe !== undefined && c.cada >= 12 ? c.importe - ultimo.importe : 0;
   const limite = L.limiteCancelar(c, h);
-  const ficha = [["Compañía", c.compania], ["Nº de póliza o referencia", c.poliza], ["Se repite", (L.PERIODOS.find(([n]) => n === c.cada) || [0, c.cada ? `Cada ${c.cada} meses` : "No se repite"])[1]], ["Pago", c.domiciliado === true ? "Domiciliado" : c.domiciliado === false ? "Lo pagas tú" : ""], ["Notas", c.notas]].filter(([, v]) => v);
+  const ficha = [["Compañía", c.compania], ["Nº de póliza o referencia", c.poliza], ["Se repite", (L.PERIODOS.find(([n]) => n === c.cada) || [0, c.cada ? `Cada ${c.cada} meses` : "No se repite"])[1]], ["Pago", L.textoPago(c)], ["Notas", c.notas]].filter(([, v]) => v);
   const archivos = [...archivosDe("conceptos", id), ...pagos.flatMap((p) => archivosDe("pagos", p.id))];
   const conKwh = pagos.filter((p) => p.kwh && p.importe);
   const mostrar = pagos.slice(0, 24);
@@ -313,19 +325,19 @@ export function vConcepto(id) {
     titulo: L.nombreConcepto(c), barra: "inicio", menu: bien.modulo, anadir: `#/nuevo?concepto=${encodeURIComponent(id)}`,
     html: `${cabecera(esc(L.nombreConcepto(c)), { clara: true, volver: enlace("bien", bien.id), enlace: true, derecha: `<a class="enlace" href="${enlace("editar-concepto", id)}">Editar</a>`, sub: esc(bien.nombre) })}
       <div class="cuerpo"><div class="dos"><div>
-        ${c.fin ? `<div class="caja">${ic("bien")}<span class="crece">Ya no está activo. Conserva su historial.</span></div>` : `<div class="estado ${e.nivel === "gris" ? "" : e.nivel}" style="padding:16px"><span>${punto(e.nivel)}<span>${esc(e.nivel === "gris" ? "Sin fecha" : e.soloMes && e.nivel === "verde" ? L.detalleAviso(c, e, h, true) || "Próxima vez" : L.detalleAviso(c, e, h))}</span></span><b style="font-size:26px">${esc(e.nivel === "gris" ? "¿Cuándo toca?" : mayus(e.nivel === "rojo" ? L.textoPlazo(c, e, h) : e.dias > 1 && !(e.soloMes && e.nivel === "verde") ? `En ${L.plural(e.dias, "día", "días")}` : L.textoPlazo(c, e, h)))}</b>${c.importe !== null && c.importe !== undefined ? `<span style="font-size:15px;margin-top:6px">${c.estimado ? "Unos " : ""}${esc(L.euros(c.importe))}${sube ? `, ${esc(L.euros(Math.abs(sube)))} ${sube > 0 ? "más" : "menos"} que la última vez` : ""}</span>` : ""}</div>`}
+        ${c.fin ? `<div class="caja">${ic("bien")}<span class="crece">Ya no está activo. Conserva su historial.</span></div>` : `<div class="estado ${e.nivel === "gris" ? "" : e.nivel}" style="padding:16px"><span>${punto(e.nivel)}<span>${conAtt(esc(e.nivel === "gris" ? "Sin fecha" : e.soloMes && e.nivel === "verde" ? L.detalleAviso(c, e, h, true) || "Próxima vez" : L.detalleAviso(c, e, h)))}</span></span><b style="font-size:26px">${esc(e.nivel === "gris" ? "¿Cuándo toca?" : mayus(e.nivel === "rojo" ? L.textoPlazo(c, e, h) : e.dias > 1 && !(e.soloMes && e.nivel === "verde") ? `En ${L.plural(e.dias, "día", "días")}` : L.textoPlazo(c, e, h)))}</b>${c.importe !== null && c.importe !== undefined ? `<span style="font-size:15px;margin-top:6px">${c.estimado ? "Unos " : ""}${esc(L.euros(c.importe))}${sube ? `, ${esc(L.euros(Math.abs(sube)))} ${sube > 0 ? "más" : "menos"} que la última vez` : ""}</span>` : ""}</div>`}
         ${limite && e.nivel !== "rojo" && !c.fin ? `<div class="caja">${ic("alerta")}<span class="crece">Si no quieres renovarlo, avisa a la aseguradora antes del <b>${esc(L.fechaCorta(limite, "dia", h))}</b>. Confírmalo en tu póliza.</span></div>` : ""}
         ${c.fin ? "" : `<div class="botones"><a class="boton" href="#/nuevo?concepto=${encodeURIComponent(id)}">${ic("bien", 20)}${c.domiciliado === true ? "Añadir recibo" : c.tipo === "itv" ? "ITV pasada" : "Pagado"}</a>${c.proximo && e.nivel !== "rojo" ? `<button type="button" class="boton borde" data-accion="calendario" data-id="${esc(id)}">${ic("calendario", 20)}Calendario</button>` : ""}</div>`}
         ${c.telefono ? `<a class="boton suave" href="tel:${esc(String(c.telefono).replace(/[^\d+]/g, ""))}">${ic("telefono", 20)}Llamar al ${esc(c.telefono)}</a>` : ""}
-        ${ficha.length ? `<section class="bloque"><h2 class="oculto">Datos</h2><ul class="lista">${ficha.map(([t, v]) => `<li class="fila" style="min-height:48px"><span class="crece"><span>${t}</span><b style="font-size:16px;white-space:pre-line">${esc(v)}</b></span></li>`).join("")}</ul></section>` : ""}
+        ${ficha.length ? `<section class="bloque"><h2 class="oculto">Datos</h2><ul class="lista">${ficha.map(([t, v]) => `<li class="fila" style="min-height:48px"><span class="crece"><span>${t}</span><b style="font-size:16px;white-space:pre-line">${conAtt(esc(v))}</b></span></li>`).join("")}</ul></section>` : ""}
       </div><div>
         ${graficoAnios((p) => p.conceptoId === id, "Gasto por año")}
         ${conKwh.length > 1 ? `<p class="nota">Pagas ${esc((conKwh.reduce((s, p) => s + p.importe, 0) / 100 / conKwh.reduce((s, p) => s + Number(p.kwh), 0)).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 3 }))} € por kWh de media, con ${Math.round(conKwh.reduce((s, p) => s + Number(p.kwh), 0) / conKwh.length)} kWh por recibo.</p>` : ""}
         ${bloque("Pagos", pagos.length ? String(pagos.length) : "", pagos.length ? `<ul class="lista">${mostrar.map((p, i) => {
           const previo = pagos.slice(i + 1).find((x) => x.importe !== null && x.importe !== undefined);
           const d = previo && !c.noSuma && p.importe !== null && p.importe !== undefined && c.cada >= 12 ? p.importe - previo.importe : 0;
-          return `<li><a class="fila" href="${enlace("pago", p.id)}"><span class="crece"><b>${esc(mayus(L.fechaCorta(p.fecha, p.prec, h)))}</b><span>${esc([p.nombre && p.nombre !== L.nombreConcepto(c) ? p.nombre : "", p.domiciliado === true ? "Domiciliado" : p.domiciliado === false ? "Lo pagaste tú" : "", p.kwh ? `${p.kwh} kWh` : "", p.estimado ? "estimado" : ""].filter(Boolean).join(", "))}</span></span><span class="dcha"><b>${esc(L.euros(p.importe))}</b>${d ? `<span class="${d > 0 ? "t-rojo" : ""}">${d > 0 ? "▲" : "▼"} ${esc(L.euros(Math.abs(d)))}</span>` : ""}</span></a></li>`;
-        }).join("")}</ul>${pagos.length > mostrar.length ? `<p class="nota">Y ${pagos.length - mostrar.length} más antiguos, en la línea de tiempo de cada año.</p>` : ""}` : '<p class="nota" style="margin-top:6px">Todavía no hay ninguno.</p>')}
+          return `<li><a class="fila" href="${enlace("pago", p.id)}"><span class="crece"><b>${esc(mayus(L.fechaCorta(p.fecha, p.prec, h)))}</b><span>${conAtt(esc([p.nombre && p.nombre !== L.nombreConcepto(c) ? p.nombre : "", L.textoPago(p), p.kwh ? `${p.kwh} kWh` : "", p.estimado ? "estimado" : ""].filter(Boolean).join(", ")))}</span></span><span class="dcha"><b>${esc(L.euros(p.importe))}</b>${d ? `<span class="${d > 0 ? "t-rojo" : ""}">${d > 0 ? "▲" : "▼"} ${esc(L.euros(Math.abs(d)))}</span>` : ""}</span></a></li>`;
+        }).join("")}</ul>${pagos.length > mostrar.length ? `<p class="nota">Y ${pagos.length - mostrar.length} más antiguos, en el calendario de cada año.</p>` : ""}` : '<p class="nota" style="margin-top:6px">Todavía no hay ninguno.</p>')}
         ${archivos.length ? bloque("Archivos", String(archivos.length), `<ul class="lista">${archivos.map(filaArchivo).join("")}</ul>`) : ""}
       </div></div></div>`
   };
@@ -436,6 +448,45 @@ export function resumenTexto(id) {
   return [`${g.nombre}: ${L.euros(r.total)} en total`, "", ...r.gastos.map((x) => `• ${L.fechaCorta(x.fecha, "dia", hoy())}: ${x.nombre}, ${L.euros(x.importe)} (${(x.pagadores || []).filter((p) => p.c).map((p) => n(p.p)).join(" y ")})`), "", r.pagos.length ? "Para quedar en paz:" : "Todo saldado.", ...r.pagos.map((p) => `• ${n(p.de)} paga ${L.euros(p.importe)} a ${n(p.a)}`)].join("\n");
 }
 
+/* ---------- Avisos en el móvil ---------- */
+
+const outlook = () => {
+  const cal = L.ajustesDe(E.D).calendario || {};
+  if (!cal.activo) return { activo: false, texto: "Sin activar" };
+  const e = E.nube.calendario;
+  if (e === "permiso") return { activo: true, aqui: false, nivel: "verde", texto: "Lo mantiene al día tu otro dispositivo" };
+  if (["reconectar", "desconectada"].includes(E.nube.estado)) return { activo: true, aqui: true, nivel: "naranja", texto: "Hay que volver a conectar la cuenta" };
+  if (!e || e === "poniendo") return { activo: true, aqui: true, nivel: "", texto: "Poniéndolo al día…" };
+  return e === "bien" ? { activo: true, aqui: true, nivel: "verde", texto: "Activado y al día" } : { activo: true, aqui: true, nivel: "rojo", texto: e };
+};
+const resumenAvisos = (extra) => [outlook().activo ? "Calendario de Outlook" : "", extra.avisos ? "avisos de la app" : ""].filter(Boolean).join(" y ").replace(/^./, (x) => x.toUpperCase()) || "Aunque no abras la app";
+
+export function vMovil(extra = {}) {
+  const o = outlook();
+  const linea_ = (nivel, texto) => `<span class="estado-linea">${punto(nivel)}${esc(texto)}</span>`;
+  const accion = (nombre, texto, clase = "") => `<button type="button" class="boton ${clase}" data-accion="${nombre}">${texto}</button>`;
+  return {
+    titulo: "Avisos en el móvil", barra: "avisos",
+    html: `${cabecera("Avisos en el móvil", { volver: "#/avisos", sub: "Para enterarte sin abrir la app" })}<div class="cuerpo"><div class="pasos">
+      <section class="tarjeta"><h2 class="titulo2">Calendario de Outlook</h2>
+        <p><b>El más fiable.</b> La app crea un calendario aparte, «JMPS ERP», en la misma cuenta de Microsoft que OneDrive, y lo mantiene al día cuando cambias algo.</p>
+        <p>Para que suene, ten la app de Outlook en el móvil con esa cuenta y sus notificaciones activadas.</p>
+        ${E.demo ? "" : o.activo ? linea_(o.nivel, o.texto) : ""}
+        <div class="botones">${o.activo ? (o.aqui ? accion("sincronizar", "Actualizar ahora") : accion("outlook", "Activar también aquí")) + accion("outlook-quitar", "Quitar", "borde") : accion("outlook", "Activar")}</div></section>
+      <section class="tarjeta"><h2 class="titulo2">Avisos de la app</h2>
+        <p>Salen como cualquier notificación. En <b>Android</b>, con la app instalada, el móvil la deja mirar de vez en cuando aunque esté cerrada, si la usas a menudo: pueden llegar con horas de retraso.</p>
+        <p>En <b>iPhone</b> no puede avisar cerrada. Ahí, usa el calendario.</p>
+        ${extra.avisos ? linea_(extra.avisosCerrada ? "verde" : "naranja", extra.avisosCerrada ? "Activados, también con la app cerrada" : "Activados, pero este dispositivo no la deja mirar cerrada") : ""}
+        <div class="botones">${extra.avisos ? accion("avisos-probar", "Probar") + accion("avisos-quitar", "Quitar", "borde") : accion("avisos-poner", "Activar en este móvil")}</div></section>
+      <section class="tarjeta"><h2 class="titulo2">Cuándo te avisa</h2>
+        <ul style="list-style:disc;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:15px"><li>Cuando algo se pone en <b>naranja</b>. Los días los eliges en <a class="texto-azul" style="display:inline;min-height:0" href="#/ajustes">Ajustes</a>.</li><li>Tres días antes y el mismo día, si <b>no está domiciliado</b>.</li><li>El día del cobro, si está domiciliado.</li><li>En los seguros, una semana antes del último día para cancelar.</li><li>Al día siguiente si algo se pasa, solo en los avisos de la app.</li></ul></section>
+      <section class="tarjeta"><h2 class="titulo2">Otro calendario</h2>
+        <p>Para el de Google o el del iPhone hay un archivo que abres y añades. <b>Es una copia de hoy:</b> si luego cambias una fecha, no se entera.</p>
+        <div class="botones">${accion("calendario", "Crear el archivo", "borde")}</div></section>
+    </div></div>`
+  };
+}
+
 /* ---------- Ajustes ---------- */
 
 export function vAjustes(extra = {}) {
@@ -455,7 +506,7 @@ export function vAjustes(extra = {}) {
         <li class="fila"><span class="icono">${ic("candado")}</span><label class="campo" style="flex:1"><span style="margin-bottom:5px">Bloquear si no la uso</span><select data-entrada="bloqueo" style="height:46px">${[[1, "1 minuto"], [5, "5 minutos"], [15, "15 minutos"], [30, "30 minutos"]].map(([v, t]) => `<option value="${v}" ${E.local.bloqueo === v ? "selected" : ""}>Después de ${t}</option>`).join("")}</select></label></li></ul>`)}
       ${bloque("Cuándo poner en naranja", "días antes", `<div class="pareja" style="margin-top:10px">${[["seguro", "Seguros"], ["impuesto", "Impuesto del vehículo"], ["ibi", "IBI"], ["itv", "ITV"]].map(([k, t]) => `<label class="campo"><span>${t}</span><input type="number" inputmode="numeric" min="0" max="365" value="${avisos[k] ?? L.TIPOS[k].aviso}" data-entrada="aviso" data-tipo="${k}"></label>`).join("")}</div>`)}
     </div><div>
-      ${bloque("Avisos en el móvil", "", `<ul class="lista">${boton("calendario", "calendario", "Llevar avisos al calendario", "Te suenan aunque no abras la app")}</ul>`)}
+      ${bloque("Avisos en el móvil", "", `<ul class="lista"><li><a class="fila" href="#/movil"><span class="icono">${ic("campana")}</span><span class="crece"><b>Que me avise el móvil</b><span>${esc(resumenAvisos(extra))}</span></span>${ic("siguiente", 20)}</a></li></ul>`)}
       ${bloque("Tus datos", "", `<ul class="lista">${boton("ir-importar", "totales", "Importar desde Excel", "Trae tu historial de otros años")}${boton("excel", "documento", "Exportar a Excel", "Sin cifrar: guárdalo con cuidado")}${E.demo ? "" : boton("copia", "compartir", "Guardar una copia completa", "Un archivo cifrado con contraseña")}${E.demo ? "" : boton("restaurar", "carpeta", "Restaurar una copia", "Se une a lo que ya tienes")}${E.demo ? "" : boton("limpiar", "imagen", "Liberar espacio", `Archivos guardados aquí: ${extra.peso || "…"}`)}</ul>`)}
       ${E.soloEjemplo ? "" : E.demo ? '<button type="button" class="boton" data-accion="salir-demo">Salir del ejemplo</button>' : `<button type="button" class="texto-rojo" data-accion="borrar-dispositivo">${ic("papelera", 20)}Borrar todo de este dispositivo</button>`}
       <p class="nota">JMPS ERP, versión ${extra.version || ""}. Los datos de este dispositivo están cifrados con tu contraseña.</p>
@@ -465,7 +516,7 @@ export function vAjustes(extra = {}) {
 
 /* ---------- Entrada ---------- */
 
-const logo = () => `<div class="logo">${matrioska(130)}<span>jmps erp</span></div>`;
+const logo = () => `<div class="logo">${matrioska(130)}${letras(1.6)}</div>`;
 
 export function vEntrar({ huella, mensaje, espera }) {
   return `<main class="entrada"><form class="entrada-dentro" data-formulario="entrar">${logo()}

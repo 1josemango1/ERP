@@ -12,12 +12,13 @@
   "theme_color": "#1d3fe0",
   "categories": ["finance", "productivity"],
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     { "name": "Añadir pago", "url": "./#/nuevo" },
-    { "name": "Avisos", "url": "./#/avisos" }
+    { "name": "Avisos", "url": "./#/avisos" },
+    { "name": "Calendario", "url": "./#/calendario" }
   ]
 }

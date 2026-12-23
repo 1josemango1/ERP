@@ -101,7 +101,7 @@ export function fechaCorta(clave, prec = "dia", hoy = claveDia()) {
   return a === anioDe(hoy) || (faltan >= 0 && faltan <= 330) ? texto : `${texto} ${a}`;
 }
 
-/* Versión para la columna estrecha de la línea de tiempo. */
+/* Versión corta, para calendarios y columnas estrechas. */
 export function fechaLinea(clave, prec = "dia") {
   if (!esFecha(clave)) return "";
   const [a, m, d] = clave.split("-").map(Number);
@@ -210,17 +210,26 @@ export function limiteCancelar(concepto, hoy) {
 /* "Caducado", "Caducada" o "Sin pagar", según de qué se trate. */
 export const textoVencido = (concepto) => { const t = tipoDe(concepto.tipo); return t.caduca ? (t.fem ? "Caducada" : "Caducado") : "Sin pagar"; };
 
+/* Lo que nunca se domicilia: aquí «no está domiciliado» sobra. */
+const SIN_DOMICILIAR = ["itv", "averia", "revision", "garantia"];
+export const ATT = "ATT: no está domiciliado";
+
+/* Lo que no se paga solo y hay que vigilar. */
+export const pideAtencion = (x) => x.domiciliado === false && !SIN_DOMICILIAR.includes(x.tipo);
+export const textoPago = (x) => (x.domiciliado === true ? "Domiciliado" : pideAtencion(x) ? ATT : "");
+
 export function detalleAviso(concepto, est, hoy, sinFecha) {
   const caduca = tipoDe(concepto.tipo).caduca;
   if (est.nivel === "gris") return "Sin fecha";
-  if (sinFecha && est.nivel === "verde") return concepto.domiciliado === true ? "Domiciliado" : concepto.domiciliado === false && !caduca ? "Lo pagas tú" : "";
+  if (sinFecha && est.nivel === "verde") return textoPago(concepto);
   const cuando = fechaCorta(concepto.proximo, concepto.prec, hoy);
-  if (est.nivel === "rojo") return `${caduca ? "Caducó" : "Venció"} ${concepto.prec === "mes" ? "en" : "el"} ${cuando}`;
+  if (est.nivel === "rojo") return `${caduca ? "Caducó" : "Venció"} ${concepto.prec === "mes" ? "en" : "el"} ${cuando}${pideAtencion(concepto) ? `. ${ATT}` : ""}`;
   const limite = limiteCancelar(concepto, hoy);
-  if (limite && est.nivel === "naranja") return `${cuando}, cancela antes del ${fechaCorta(limite, "dia", hoy)}`;
+  const att = pideAtencion(concepto) ? `. ${ATT}` : "";
+  if (limite && est.nivel === "naranja") return `${cuando}, cancela antes del ${fechaCorta(limite, "dia", hoy)}${att}`;
   if (concepto.domiciliado === true) return `${cuando}, domiciliado`;
   if (concepto.tipo === "itv") return `${cuando}, pide cita`;
-  return concepto.domiciliado === false ? `${cuando}, lo pagas tú` : cuando;
+  return cuando + att;
 }
 
 export const bienActivo = (bien) => Boolean(bien) && !bien.del && bien.estado !== "vendido";
@@ -325,44 +334,82 @@ export function anios(datos, hoy) {
   return [...lista].sort((a, b) => a - b);
 }
 
-/* ---------- Línea de tiempo de una ficha: pasado, hoy y próximo ---------- */
+/* ---------- Calendarios ---------- */
 
-export function lineaDeTiempo(datos, bienId, anio, hoy) {
-  const actual = anio === anioDe(hoy);
-  const filas = [];
-  const mensuales = new Map();
-
-  pagosDe(datos, (p) => p.bienId === bienId && anioDe(p.fecha) === anio).forEach((p) => {
-    const c = datos.conceptos[p.conceptoId];
-    if (c && !c.del && c.cada === 1 && p.prec !== "anio") {
-      mensuales.set(c.id, [...(mensuales.get(c.id) || []), p]);
-      return;
+/*
+  Lo que vence entre dos fechas, contando las repeticiones: un seguro anual sale una vez
+  cada año. De lo caducado no se adivina la siguiente fecha: depende de cuándo lo resuelvas.
+*/
+export function previstos(datos, hoy, desde, hasta, filtro) {
+  const avisos = ajustesDe(datos).avisos;
+  const lista = [];
+  vencimientos(datos, hoy, filtro).forEach(({ concepto, bien, estado: primero }) => {
+    let fecha = concepto.proximo;
+    for (let i = 0; i < 400 && fecha && fecha <= hasta; i += 1) {
+      const e = i === 0 ? primero : estado({ ...concepto, proximo: fecha }, hoy, avisos);
+      if (fecha >= desde) lista.push({ concepto, bien, fecha, prec: concepto.prec || "dia", estado: e, repite: i > 0 });
+      fecha = primero.nivel === "rojo" ? null : siguienteFecha(concepto, fecha);
     }
-    filas.push({ clase: "hecho", fecha: p.fecha, prec: p.prec, titulo: p.nombre || tipoDe(p.tipo).nombre, pago: p, importe: p.importe });
   });
+  return lista.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
 
-  /* Los recibos de cada mes se juntan en una sola fila. */
-  mensuales.forEach((pagos, conceptoId) => {
-    const orden = pagos.sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const con = orden.filter((p) => p.importe !== null && p.importe !== undefined);
-    const suma = con.reduce((s, p) => s + p.importe, 0);
-    filas.push({
-      clase: "hecho", fecha: orden[orden.length - 1].fecha, prec: orden[orden.length - 1].prec, titulo: nombreConcepto(datos.conceptos[conceptoId]), importe: suma,
-      concepto: datos.conceptos[conceptoId], resumen: `${plural(orden.length, "recibo", "recibos")}${con.length > 1 ? `, ${euros(Math.round(suma / con.length))} de media` : ""}`
+/* Cada mes o cada dos: en el calendario de meses va como una franja, no como doce avisos. */
+export const esSeguido = (c) => c.cada === 1 || c.cada === 2;
+
+/*
+  Doce meses desde el actual. Si hay algo caducado de hace poco, empieza antes para que
+  salga en su mes (tres como mucho). Lo que cae más allá va aparte, en "luego".
+*/
+export function calendarioMeses(datos, hoy, bienes) {
+  const de = new Set(bienes.map((b) => b.id));
+  const todos = vencimientos(datos, hoy, (c) => de.has(c.bienId));
+  const mes = (f) => f.slice(0, 7);
+  const viejo = todos.filter((v) => v.estado.nivel === "rojo").map((v) => mes(v.concepto.proximo)).sort()[0];
+  const tope = mes(sumarMeses(`${mes(hoy)}-01`, -3));
+  const inicio = viejo && viejo < mes(hoy) ? (viejo > tope ? viejo : tope) : mes(hoy);
+  const meses = [];
+  for (let m = inicio; m <= mes(sumarMeses(`${mes(hoy)}-01`, 11)); m = mes(sumarMeses(`${m}-01`, 1))) meses.push(m);
+  const fin = finDeMes(`${meses[meses.length - 1]}-01`);
+  const filas = bienes.map((bien) => {
+    const suyos = todos.filter((v) => v.concepto.bienId === bien.id);
+    const celdas = Object.fromEntries(meses.map((m) => [m, []]));
+    previstos(datos, hoy, "0000-00-00", fin, (c) => c.bienId === bien.id).forEach((x) => {
+      if (esSeguido(x.concepto) && (x.repite || x.estado.nivel === "verde")) return;
+      celdas[mes(x.fecha) < inicio ? inicio : mes(x.fecha)].push(x);
     });
+    return {
+      bien, celdas,
+      seguidos: suyos.filter((v) => esSeguido(v.concepto)).map((v) => v.concepto),
+      luego: suyos.filter((v) => v.concepto.proximo > fin).map((v) => ({ concepto: v.concepto, bien, fecha: v.concepto.proximo, prec: v.concepto.prec || "dia", estado: v.estado }))
+    };
   });
+  return { meses, filas, hayLuego: filas.some((f) => f.luego.length) };
+}
 
-  const orden = (f) => (f.prec === "anio" ? f.fecha.slice(0, 4) + "-00-00" : f.fecha);
-  filas.sort((a, b) => orden(a).localeCompare(orden(b)));
-  if (!actual) return filas;
+/* El año de una ficha, mes a mes: lo pagado y lo que toca. */
+export function calendarioAnio(datos, bienId, anio, hoy) {
+  const meses = Array.from({ length: 12 }, () => []);
+  const sinMes = [];
+  pagosDe(datos, (p) => p.bienId === bienId && anioDe(p.fecha) === anio).forEach((p) => {
+    const x = { clase: "hecho", fecha: p.fecha, prec: p.prec || "dia", titulo: p.nombre || tipoDe(p.tipo).nombre, importe: p.importe ?? null, pago: p };
+    if (p.prec === "anio") sinMes.push(x); else meses[Number(p.fecha.slice(5, 7)) - 1].push(x);
+  });
+  previstos(datos, hoy, `${anio}-01-01`, `${anio}-12-31`, (c) => c.bienId === bienId).forEach((v) => {
+    meses[Number(v.fecha.slice(5, 7)) - 1].push({ clase: v.estado.nivel, fecha: v.fecha, prec: v.prec, titulo: nombreConcepto(v.concepto), importe: v.concepto.importe ?? null, concepto: v.concepto });
+  });
+  meses.forEach((l) => l.sort((a, b) => a.fecha.localeCompare(b.fecha)));
+  return { meses, sinMes, n: sinMes.length + meses.reduce((s, l) => s + l.length, 0) };
+}
 
-  const pendientes = vencimientos(datos, hoy, (c) => c.bienId === bienId);
-  const fila = (v, clase) => ({ clase, fecha: v.concepto.proximo, prec: v.concepto.prec, titulo: nombreConcepto(v.concepto), importe: v.concepto.importe ?? null, concepto: v.concepto, estado: v.estado });
-  pendientes.filter((v) => v.estado.nivel === "rojo").forEach((v) => filas.push(fila(v, "rojo")));
-  filas.push({ clase: "hoy", fecha: hoy });
-  const limite = sumarMeses(hoy, 13);
-  pendientes.filter((v) => v.estado.nivel !== "rojo" && v.concepto.proximo <= limite).forEach((v) => filas.push(fila(v, v.estado.nivel)));
-  return filas;
+/* Años que se pueden ver en una ficha: los que tienen pagos, este y el que viene si ya toca algo. */
+export function aniosFicha(datos, bien, hoy) {
+  const este = anioDe(hoy);
+  const lista = new Set(pagosDe(datos, (p) => p.bienId === bien.id).map((p) => anioDe(p.fecha)));
+  if (bienActivo(bien) || !lista.size) lista.add(este);
+  vencimientos(datos, hoy, (c) => c.bienId === bien.id).filter((v) => v.estado.nivel === "rojo").forEach((v) => lista.add(anioDe(v.concepto.proximo)));
+  if (previstos(datos, hoy, `${este + 1}-01-01`, `${este + 1}-12-31`, (c) => c.bienId === bien.id).length) lista.add(este + 1);
+  return [...lista].sort((a, b) => a - b);
 }
 
 /* ---------- SplitGastos ---------- */
@@ -510,6 +557,138 @@ export function datosValidos(d) {
   return Boolean(d) && typeof d === "object" && Number.isInteger(d.v) && COLECCIONES.every((c) => d[c] === undefined || (typeof d[c] === "object" && d[c] !== null && !Array.isArray(d[c]) && Object.entries(d[c]).every(([id, r]) => r && typeof r === "object" && r.id === id)));
 }
 
+/* ---------- Informe para enviar ---------- */
+
+/* clave: un año ("2026"), "3m" o "fechas". */
+export function periodoInforme(clave, hoy, desde, hasta) {
+  if (/^\d{4}$/.test(clave || "")) {
+    const abierto = Number(clave) === anioDe(hoy) && hoy.slice(5) !== "12-31";
+    return { clave, desde: `${clave}-01-01`, hasta: `${clave}-12-31`, titulo: clave, texto: abierto ? `Del 1 de enero al ${fechaLarga(hoy)}` : `Todo el año ${clave}`, abierto };
+  }
+  const d = clave === "3m" ? sumarDias(sumarMeses(hoy, -3), 1) : esFecha(desde) ? desde : `${anioDe(hoy)}-01-01`;
+  const h = clave === "3m" ? hoy : esFecha(hasta) ? hasta : hoy;
+  const [a, b] = d <= h ? [d, h] : [h, d];
+  const corta = (f) => `${Number(f.slice(8))} ${MESES_CORTOS[Number(f.slice(5, 7)) - 1]} ${f.slice(0, 4)}`;
+  return { clave: clave === "3m" ? "3m" : "fechas", desde: a, hasta: b, titulo: `${corta(a)} a ${corta(b)}`, texto: `Del ${fechaLarga(a)} al ${fechaLarga(b)}`, abierto: false };
+}
+
+/*
+  Lo gastado en un periodo, por vehículo, casa, persona y proyecto. "quita" son las claves
+  de lo que no quieres enseñar: "b:id" (entero), "l:bien|concepto" (una línea) o "p:id" (proyecto).
+*/
+export function informe(datos, hoy, periodo, quita = []) {
+  const fuera = new Set(quita);
+  const { desde, hasta } = periodo;
+  const vivo = (id) => datos.conceptos[id] && !datos.conceptos[id].del;
+  const claveLinea = (p) => `l:${p.bienId}|${p.conceptoId && vivo(p.conceptoId) ? p.conceptoId : `t:${p.tipo}`}`;
+  const entra = (p) => !fuera.has(`b:${p.bienId}`) && !fuera.has(claveLinea(p));
+
+  /* Con qué se compara: el mismo tramo del año anterior. Si aquel año tiene pagos sin mes, el año entero. */
+  const d2 = sumarMeses(desde, -12);
+  const h2 = sumarMeses(hasta, -12);
+  const anteriores = pagosDe(datos, (p) => !p.noSuma && p.fecha >= d2 && p.fecha <= h2);
+  const parcial = periodo.abierto && !anteriores.some((p) => p.prec === "anio");
+  const previos = parcial ? anteriores.filter((p) => p.fecha <= sumarMeses(hoy, -12)) : anteriores;
+  const antesDe = (filtro) => previos.filter((p) => entra(p) && filtro(p)).reduce((s, p) => s + (p.importe || 0), 0);
+
+  const enPeriodo = pagosDe(datos, (p) => p.fecha >= desde && p.fecha <= hasta);
+  const r = { periodo, modulos: [], proyectos: [], total: 0, estimado: 0, sinImporte: 0, hayAntes: previos.some(entra), antes: antesDe(() => true), textoAntes: /^\d{4}$/.test(periodo.clave) ? (parcial ? `a estas alturas de ${anioDe(d2)}` : `en ${anioDe(d2)}`) : "en las mismas fechas del año anterior", rotuloAntes: /^\d{4}$/.test(periodo.clave) ? String(anioDe(d2)) : "Antes" };
+
+  Object.entries(MODULOS).forEach(([modulo, { nombre }]) => {
+    const bienes = vivos(datos.bienes).filter((b) => b.modulo === modulo && (bienActivo(b) || enPeriodo.some((p) => p.bienId === b.id)))
+      .sort((a, b) => (a.orden || 99) - (b.orden || 99) || a.nombre.localeCompare(b.nombre, "es"))
+      .map((bien) => {
+        const lineas = new Map();
+        enPeriodo.filter((p) => p.bienId === bien.id).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((p) => {
+          const clave = claveLinea(p);
+          const c = vivo(p.conceptoId) ? datos.conceptos[p.conceptoId] : null;
+          if (!lineas.has(clave)) lineas.set(clave, { clave, nombre: c ? nombreConcepto(c) : tipoDe(p.tipo).nombre, seguido: Boolean(c) && esSeguido(c), noSuma: Boolean(p.noSuma), quitada: fuera.has(clave), total: 0, pagos: [] });
+          const l = lineas.get(clave);
+          l.pagos.push(p);
+          l.total += p.importe || 0;
+        });
+        const quitado = fuera.has(`b:${bien.id}`);
+        const suyas = [...lineas.values()].map((l) => ({ ...l, antes: l.noSuma ? 0 : antesDe((p) => claveLinea(p) === l.clave) })).sort((a, b) => Number(a.noSuma) - Number(b.noSuma) || b.total - a.total);
+        const visibles = quitado ? [] : suyas.filter((l) => !l.quitada);
+        visibles.forEach((l) => l.pagos.forEach((p) => { if (p.importe === null || p.importe === undefined) r.sinImporte += 1; else if (p.estimado && !l.noSuma) r.estimado += p.importe; }));
+        return { bien, clave: `b:${bien.id}`, quitado, lineas: suyas, visibles, total: visibles.reduce((s, l) => s + (l.noSuma ? 0 : l.total), 0), antes: antesDe((p) => p.bienId === bien.id), entero: suyas.reduce((s, l) => s + (l.noSuma ? 0 : l.total), 0) };
+      });
+    const total = bienes.reduce((s, b) => s + b.total, 0);
+    r.total += total;
+    if (bienes.length) r.modulos.push({ modulo, nombre, bienes, total });
+  });
+
+  vivos(datos.proyectos).forEach((proyecto) => {
+    const lineas = vivos(datos.gastos).filter((g) => g.proyectoId === proyecto.id && !g.previsto && g.fecha >= desde && g.fecha <= hasta).map((g) => ({ nombre: g.nombre, fecha: g.fecha, prec: g.prec || "dia", importe: g.importe }));
+    vivos(datos.grupos).filter((g) => g.proyectoId === proyecto.id).forEach((g) => {
+      const yo = g.personas.find((p) => p.yo);
+      vivos(datos.gastosGrupo).filter((x) => x.grupoId === g.id && x.fecha >= desde && x.fecha <= hasta).forEach((x) => {
+        const parte = (yo && repartir(x, g.personas)[yo.id]) || 0;
+        if (parte) lineas.push({ nombre: `${x.nombre} (mi parte)`, fecha: x.fecha, prec: "dia", importe: parte });
+      });
+    });
+    if (!lineas.length) return;
+    const clave = `p:${proyecto.id}`;
+    const entero = lineas.reduce((s, l) => s + (l.importe || 0), 0);
+    r.proyectos.push({ proyecto, clave, quitado: fuera.has(clave), entero, total: fuera.has(clave) ? 0 : entero, lineas: lineas.sort((a, b) => a.fecha.localeCompare(b.fecha)) });
+  });
+  r.proyectos.sort((a, b) => b.entero - a.entero);
+  r.totalProyectos = r.proyectos.reduce((s, p) => s + p.total, 0);
+  r.totalFijo = r.total;
+  r.total += r.totalProyectos;
+
+  /* Lo que viene: doce meses desde hoy. Lo de cada mes va junto. */
+  const cabe = (c) => !fuera.has(`b:${c.bienId}`) && !fuera.has(`l:${c.bienId}|${c.id}`);
+  const seguidos = new Map();
+  r.proximos = [];
+  previstos(datos, hoy, "0000-00-00", sumarMeses(hoy, 12), cabe).forEach((x) => {
+    const c = x.concepto;
+    if (esSeguido(c)) { const s = seguidos.get(c.id) || { ...x, veces: 0, importe: 0 }; s.veces += 1; s.importe += c.importe || 0; seguidos.set(c.id, s); return; }
+    r.proximos.push({ ...x, importe: c.importe ?? null });
+  });
+  r.seguidos = [...seguidos.values()];
+  r.previsto = [...r.proximos, ...r.seguidos].reduce((s, x) => s + (x.concepto.noSuma ? 0 : x.importe || 0), 0);
+  return r;
+}
+
+/* ---------- Avisos fuera de la app (móvil y calendario de Outlook) ---------- */
+
+/*
+  Cuándo avisar de cada cosa: al ponerse en naranja, una semana antes del último día para
+  cancelar un seguro, tres días antes si no está domiciliado, el mismo día y al siguiente si se pasa.
+*/
+export function recordatorios(datos, hoy) {
+  const avisos = ajustesDe(datos).avisos;
+  const lista = [];
+  vencimientos(datos, hoy).forEach(({ concepto: c, bien, estado: e }) => {
+    const tipo = tipoDe(c.tipo);
+    const cosa = bien.modulo === "personal" ? nombreConcepto(c) : `${nombreConcepto(c)} de ${bien.nombre}`;
+    const soloMes = c.prec === "mes";
+    const dia = soloMes ? `${c.proximo.slice(0, 7)}-01` : c.proximo;
+    const final = soloMes ? finDeMes(c.proximo) : c.proximo;
+    const cuando = soloMes ? `en ${MESES[Number(dia.slice(5, 7)) - 1]}` : `el ${Number(dia.slice(8))} ${MESES_CORTOS[Number(dia.slice(5, 7)) - 1]}`;
+    const add = (clase, fecha, titulo) => lista.push({ id: `${c.id}|${c.proximo}|${clase}`, conceptoId: c.id, clase, dia: fecha, titulo, att: pideAtencion(c), importe: c.importe ?? null });
+    if (e.nivel !== "rojo") {
+      const margen = c.aviso ?? avisos[c.tipo] ?? tipo.aviso;
+      if (!esSeguido(c) && margen > 3) add("previo", sumarDias(dia, -margen), `Se acerca: ${cosa}, ${cuando}`);
+      const limite = limiteCancelar(c, hoy);
+      if (limite) add("cancelar", sumarDias(limite, -7), `Si no renuevas, cancela antes del ${Number(limite.slice(8))} ${MESES_CORTOS[Number(limite.slice(5, 7)) - 1]}: ${cosa}`);
+      if (c.domiciliado !== true && !soloMes) add("tres", sumarDias(dia, -3), `En 3 días: ${cosa}`);
+      add("dia", dia, soloMes ? `Este mes: ${cosa}` : c.domiciliado === true ? `Hoy te cobran: ${cosa}` : `Hoy vence: ${cosa}`);
+    }
+    if (c.domiciliado !== true) add("pasado", sumarDias(final, 1), `${textoVencido(c)}: ${cosa}`);
+  });
+  return lista.sort((a, b) => a.dia.localeCompare(b.dia) || a.titulo.localeCompare(b.titulo));
+}
+
+/* Los mismos, como citas para el calendario: solo lo que queda por venir. */
+export function citas(datos, hoy) {
+  const vistas = new Set();
+  return recordatorios(datos, hoy).filter((r) => r.dia >= hoy && r.clase !== "pasado")
+    .map((r) => ({ dia: r.dia, titulo: `${r.titulo}${r.clase === "dia" && r.importe ? `, ${euros(r.importe).replace(/\u00a0/g, " ")}` : ""}${r.att ? ` (${ATT})` : ""}` }))
+    .filter((r) => { const k = `${r.dia}|${r.titulo}`; if (vistas.has(k)) return false; vistas.add(k); return true; });
+}
+
 /* ---------- Calendario (.ics) ---------- */
 
 const icsTexto = (t) => String(t).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
@@ -541,8 +720,8 @@ export function calendario(datos, hoy, soloId) {
     const importe = c.importe !== null && c.importe !== undefined ? euros(c.importe) : "";
     const dia = c.prec === "mes" ? c.proximo.slice(0, 7) + "-01" : c.proximo;
     n += 1;
-    /* Domiciliado: un aviso informativo. Si lo pagas tú: con margen y otra vez al final. */
-    evento(`${c.id}-${c.proximo}`, dia, c.domiciliado ? `${titulo} (te lo cobran)` : titulo, [importe, c.compania, c.domiciliado ? "Domiciliado" : "Lo pagas tú"].filter(Boolean).join(" · "), c.domiciliado ? [3] : [15, 3, 0]);
+    /* Domiciliado: un aviso informativo. Si no lo está: con margen y otra vez al final. */
+    evento(`${c.id}-${c.proximo}`, dia, c.domiciliado ? `${titulo} (te lo cobran)` : pideAtencion(c) ? `${titulo} (${ATT})` : titulo, [importe, c.compania, textoPago(c)].filter(Boolean).join(" · "), c.domiciliado ? [3] : [15, 3, 0]);
     const limite = limiteCancelar(c, hoy);
     if (limite) { n += 1; evento(`${c.id}-${c.proximo}-limite`, limite, `Último día para cancelar: ${titulo}`, `Se renueva el ${fechaLarga(c.proximo)}${importe ? ` por ${importe}` : ""}`, [15, 3, 0]); }
   });
