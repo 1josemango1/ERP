@@ -17,7 +17,7 @@ import * as I from "./importar.js";
 import { exportarExcel } from "./excel.js";
 import { datosEjemplo } from "./ejemplo.js";
 
-export const VERSION = "1.5";
+export const VERSION = "1.6";
 const $ = (id) => document.getElementById(id);
 const raiz = $("app");
 const extra = { version: VERSION, configurada: N.configurada(), direccion: N.direccion(), huella: false, peso: "", avisos: false, avisosCerrada: false };

@@ -76,10 +76,7 @@ b, strong { font-weight: 700; }
 .cab .fin { margin-right: -10px; display: flex; }
 .marca { display: inline-flex; align-items: center; gap: 10px; }
 .letras { flex: none; display: block; overflow: hidden; }
-.marca .letras { margin-top: 3px; }
-/* Mitad de arriba del nombre: sobre blanco y sobre azul. */
-.mitad { fill: #5c79fa; }
-.cab .mitad, .entrada .mitad { fill: #b3c2ff; }
+.marca .letras { margin-top: 2px; }
 .matrioska { flex: none; display: block; }
 
 /* ---------- Barra de abajo ---------- */

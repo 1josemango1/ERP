@@ -7,7 +7,7 @@
    Al publicar cambios, sube el número de VERSION.
    ============================================================ */
 
-const VERSION = "jmps-erp-1.5";
+const VERSION = "jmps-erp-1.6";
 const ESPERA = 3500;
 const ARCHIVOS = ["./", "./index.html", "./styles.css", "./config.js", "./app.js", "./logica.js", "./cripto.js", "./almacen.js", "./estado.js", "./nube.js", "./dibujos.js", "./piezas.js", "./informe.js", "./pdf.js", "./avisos.js", "./vistas.js", "./formularios.js", "./excel.js", "./importar.js", "./ejemplo.js", "./manifest.webmanifest", "./letra-schibsted.woff2", "./icono-192.png", "./icono-512.png", "./icono-maskable-512.png", "./apple-touch-icon.png", "./insignia.png"];
 
